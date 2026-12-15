@@ -1,0 +1,76 @@
+================================================================================
+BITCHORD - RESUMEN DE MODIFICACIONES Y NUEVAS FUNCIONES (RABBIT HOLE EDITION)
+================================================================================
+
+Repositorio: https://github.com/Sandyx404/BitChord (rama main)
+
+--------------------------------------------------------------------------------
+1. NUEVA PESTAÑA "EXPLORE" ESTILO RABBIT HOLE SOUNDS (WEB, DESKTOP Y ANDROID)
+--------------------------------------------------------------------------------
+Se reemplazó por completo la pantalla estática de categorías (Moods & Genres)
+por un motor interactivo de descubrimiento musical basado en grafo de similitud:
+
+- Punto de partida (Seed):
+  * Buscador por artista o canción con sugerencias en vivo.
+  * Botón "Surprise" / "Surprise me" para elegir un artista aleatorio desde tu
+    biblioteca, inicio o semillas curadas.
+- Control de Profundidad (Depth Slider):
+  * 5 niveles: Surface -> Shallow -> Mid -> Deep -> Abyss.
+  * Recorre el grafo de artistas relacionados de YouTube Music de 1 a 4 saltos
+    (con respaldo de radio /next cuando un artista no tiene sección de similares).
+  * En los niveles Deep y Abyss prioriza artistas más lejanos y de menor audiencia
+    para salir del bucle algorítmico convencional.
+- Tarjetas interactivas:
+  * Reproducción rápida (Preview) del tema principal de cada artista, manteniendo
+    la reproducción sin anuncios de BitChord.
+  * Botón "Dive" / "Dive deeper" para reiniciar la exploración desde ese artista
+    conservando un historial navegable (Path / breadcrumbs).
+  * Botón de corazón para guardar artistas en una lista local ("Saved").
+- Modos de reproducción continua:
+  * Radio: encola la canción principal de todos los artistas descubiertos en el
+    nivel actual.
+  * Immersion Mix (Android): mezcla aleatoriamente hasta 5 canciones por cada
+    artista descubierto y nombra la cola según la profundidad seleccionada
+    (ej. "Abyss Immersion · <Artista>").
+
+--------------------------------------------------------------------------------
+2. FLUJO "DIG IN THE HOLE" DESDE EL MENÚ DE 3 PUNTOS (ANDROID)
+--------------------------------------------------------------------------------
+- Se añadió la opción "Dig in the hole" en el menú de acciones (3 puntos) de
+  cualquier canción (búsqueda, reproductor actual, playlists, etc.).
+- Al pulsarla se abre un diálogo flotante sin sacarte de la pantalla actual,
+  permitiendo elegir la profundidad (Surface a Abyss) y añadiendo las canciones
+  aleatorias de esa inmersión como las siguientes en la cola ("Play Next").
+
+--------------------------------------------------------------------------------
+3. CORRECCIONES DE INTERFAZ Y AUDIO (ANDROID)
+--------------------------------------------------------------------------------
+- Contraste en modo oscuro: se corrigieron colores explícitos de texto y
+  superficies (onSurface / onSurfaceVariant / surfaceContainerHigh) en toda la
+  pantalla Explore para asegurar legibilidad en tarjetas, artista principal,
+  sugerencias, breadcrumbs y guardados.
+- Dolby Atmos: se amplió la detección en DeviceCodecs.kt de REGULAR_CODECS a
+  ALL_CODECS para detectar decodificadores E-AC-3 expuestos fuera de los códecs
+  regulares (nota: el interruptor de BitChord controla streams E-AC-3 de addons,
+  no el efecto de sistema del teléfono).
+
+--------------------------------------------------------------------------------
+4. ARCHIVOS AÑADIDOS Y MODIFICADOS
+--------------------------------------------------------------------------------
+[Web / Desktop]
+- AÑADIDO:    web/app/src/data/music/rabbitHole.ts
+- AÑADIDO:    web/app/src/data/music/rabbitHole.test.ts
+- AÑADIDO:    web/app/src/pages/NewPage.test.tsx
+- MODIFICADO: web/app/src/data/music/queries.ts
+- MODIFICADO: web/app/src/pages/NewPage.tsx
+- MODIFICADO: web/app/src/shell/Sidebar.tsx
+
+[Android / Shared]
+- AÑADIDO:    shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/RabbitHoleRepository.kt
+- AÑADIDO:    shared/src/jvmTest/kotlin/com/music/bitchord/data/RabbitHoleRepositoryTest.kt
+- AÑADIDO:    app/src/main/java/com/music/bitchord/ui/screens/RabbitHoleExploreScreen.kt
+- MODIFICADO: app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
+- MODIFICADO: app/src/main/java/com/music/bitchord/MainActivity.kt
+- MODIFICADO: app/src/main/java/com/music/bitchord/ui/components/SongActionsMenu.kt
+- MODIFICADO: app/src/main/java/com/music/bitchord/data/sources/DeviceCodecs.kt
+================================================================================
