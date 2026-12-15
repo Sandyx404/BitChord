@@ -367,6 +367,7 @@ import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.RabbitHoleExploreScreen
+import com.music.bitchord.data.DepthLevel
 import com.music.bitchord.ui.screens.LocalFolder
 import com.music.bitchord.ui.screens.LocalFolderState
 import com.music.bitchord.ui.screens.LocalFolderTab
@@ -1914,6 +1915,44 @@ private fun BitChordApp(
             }
         }
     }
+    var digHoleSeedSong by remember { mutableStateOf<Song?>(null) }
+    val playNextBatch: (List<Song>, String) -> Unit = { songs, sourceLabel ->
+        scope.launch {
+            if (refusedByHost()) return@launch
+            val c = controller ?: return@launch
+            if (songs.isEmpty()) return@launch
+            val toAdd = if (ListenTogether.state.value.inParty) {
+                val upcoming = (c.mediaItemCount - (c.currentMediaItemIndex + 1)).coerceAtLeast(0)
+                val remaining = (25 - upcoming).coerceAtLeast(0)
+                if (remaining == 0) {
+                    showQueueNotice(context.getString(R.string.party_queue_full, 25))
+                    return@launch
+                }
+                songs.take(remaining)
+            } else {
+                songs
+            }
+            val current = c.currentMediaItem?.toSong()
+            val timeline = player.queue.takeIf { q -> q.size == c.mediaItemCount }
+                ?: (0 until c.mediaItemCount).map { idx -> c.getMediaItemAt(idx).toSong() }
+            val at = QueueCoordinator.findUserQueueInsertionIndex(
+                timeline = timeline,
+                currentIndex = c.currentMediaItemIndex,
+                isNext = true,
+            )
+            val items = toAdd.map { s ->
+                s.copy(
+                    radioName = sourceLabel,
+                    playbackSource = sourceLabel,
+                    playbackSourceType = PlaybackSourceType.EXPLORE,
+                    playbackSourceId = current?.playbackSourceId,
+                ).asQueueEntry(QueueTier.USER_QUEUE).toMediaItem()
+            }
+            c.addMediaItems(at, items)
+            showQueueNotice("Added ${items.size} tracks ($sourceLabel) up next")
+        }
+    }
+
     val playNext: (Song) -> Unit = { song ->
         scope.launch {
             if (refusedByHost()) return@launch
@@ -4785,11 +4824,7 @@ private fun BitChordApp(
                 onStartRadio = { startRadio(song); songActions = null },
                 onDigInTheHole = {
                     songActions = null
-                    playerRaised = false
-                    navigator.clear()
-                    viewModel.clearDetail()
-                    selectedTab = TAB_EXPLORE
-                    viewModel.startRabbitHoleFromSong(song)
+                    digHoleSeedSong = song
                 },
                 // Stays open: the row it replaces itself with is the
                 // progress, and closing the sheet would hide the only
@@ -5297,6 +5332,65 @@ private fun BitChordApp(
                 hazeState = hazeState,
             ) { song ->
                 songMenuBody(song)
+            }
+            digHoleSeedSong?.let { seedSong ->
+                AlertDialog(
+                    onDismissRequest = { digHoleSeedSong = null },
+                    title = {
+                        Text(
+                            text = "Dig in the hole",
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Choose depth from ${seedSong.artist} to queue random songs next:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            DepthLevel.entries.forEach { level ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            digHoleSeedSong = null
+                                            showQueueNotice("Digging into ${level.label}…")
+                                            scope.launch {
+                                                val result = viewModel.fetchImmersionSongsForSong(seedSong, level)
+                                                if (result == null) {
+                                                    showQueueNotice("No related tracks found for ${seedSong.artist}")
+                                                } else {
+                                                    playNextBatch(result.second, result.first)
+                                                }
+                                            }
+                                        },
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                        Text(
+                                            text = level.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = level.shortDesc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { digHoleSeedSong = null }) {
+                            Text("Cancel")
+                        }
+                    },
+                )
             }
             // A closed menu forgets where it was held and what it hung off, so
             // whatever opens it next starts from nothing.

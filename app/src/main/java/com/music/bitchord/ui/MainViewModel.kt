@@ -2183,6 +2183,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun fetchImmersionSongsForSong(
+        song: com.music.bitchord.data.model.Song,
+        depth: DepthLevel,
+    ): Pair<String, List<com.music.bitchord.data.model.Song>>? {
+        val directId = song.artistId?.takeIf { it.startsWith("UC") }
+        val seedId = directId
+            ?: RabbitHoleRepository.resolveSeedArtist(song.artist)?.id
+            ?: RabbitHoleRepository.resolveSeedArtist("${song.title} ${song.artist}")?.id
+            ?: return null
+        val result = RabbitHoleRepository.digRabbitHole(seedId, depth).getOrNull() ?: return null
+        val pool = result.artists
+            .flatMap { artist -> artist.songs.ifEmpty { listOfNotNull(artist.topTrack) } }
+            .filter { it.videoId != song.videoId }
+            .distinctBy { it.videoId }
+            .shuffled()
+            .take(20)
+        if (pool.isEmpty()) return null
+        return "${depth.label} Immersion · ${result.seed.name}" to pool
+    }
+
     fun toggleSaveRabbitArtist(
         id: String,
         name: String,
