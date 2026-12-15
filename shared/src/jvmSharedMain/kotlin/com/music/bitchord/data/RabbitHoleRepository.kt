@@ -2,7 +2,7 @@ package com.music.bitchord.data
 
 import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.SearchFilter
-import com.music.bitchord.data.model.ShelfLayout
+import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -125,8 +125,7 @@ object RabbitHoleRepository {
         val seen = HashSet<String>().apply { add(selfId) }
         val out = ArrayList<Neighbor>()
         for (section in page.sections) {
-            val isArtistShelf = section.layout == ShelfLayout.CIRCLES ||
-                section.title.contains("similar", ignoreCase = true) ||
+            val isArtistShelf = section.title.contains("similar", ignoreCase = true) ||
                 section.title.contains("fans might", ignoreCase = true) ||
                 section.title.contains("related", ignoreCase = true) ||
                 (section.items.isNotEmpty() && section.items.all { it.browseId?.startsWith("UC") == true })
@@ -153,7 +152,7 @@ object RabbitHoleRepository {
         val radioSongs = runCatching { fetchRadio(seedSong.videoId) }.getOrDefault(emptyList())
         val seen = direct.mapTo(HashSet()) { it.id }.apply { add(selfId) }
         for (song in radioSongs) {
-            val artistId = song.artistBrowseId ?: continue
+            val artistId = song.artistId ?: continue
             if (artistId.startsWith("UC") && seen.add(artistId)) {
                 direct += Neighbor(
                     id = artistId,
@@ -310,10 +309,16 @@ object RabbitHoleRepository {
         if (trimmed.isEmpty()) return@withContext null
 
         val artistHits = YtMusicRepository.search(trimmed, SearchFilter.ARTISTS).getOrDefault(emptyList())
-        val artistId = artistHits.firstOrNull { it.browseId?.startsWith("UC") == true }?.browseId
+        val artistId = artistHits.firstNotNullOfOrNull { res ->
+            (res as? SearchResult.Browse)?.item?.browseId?.takeIf { it.startsWith("UC") }
+        }
             ?: YtMusicRepository.search(trimmed, SearchFilter.ALL).getOrDefault(emptyList())
                 .firstNotNullOfOrNull { res ->
-                    res.browseId?.takeIf { it.startsWith("UC") } ?: res.artistBrowseId
+                    when (res) {
+                        is SearchResult.Browse -> res.item.browseId.takeIf { it.startsWith("UC") }
+                        is SearchResult.TopTrack -> res.song.artistId?.takeIf { it.startsWith("UC") }
+                        is SearchResult.Track -> res.song.artistId?.takeIf { it.startsWith("UC") }
+                    }
                 }
             ?: YtMusicRepository.findArtistPageId(trimmed).getOrNull()
 
@@ -327,12 +332,13 @@ object RabbitHoleRepository {
         if (trimmed.length < 2) return@withContext emptyList()
         val hits = YtMusicRepository.search(trimmed, SearchFilter.ARTISTS).getOrDefault(emptyList())
         hits.mapNotNull { res ->
-            val id = res.browseId?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
+            val item = (res as? SearchResult.Browse)?.item ?: return@mapNotNull null
+            val id = item.browseId.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
             RabbitHoleArtist(
                 id = id,
-                name = res.title,
-                thumbnailUrl = res.thumbnailUrl,
-                audienceText = res.subtitle.takeIf { it.isNotBlank() },
+                name = item.title,
+                thumbnailUrl = item.thumbnailUrl,
+                audienceText = item.subtitle.takeIf { it.isNotBlank() },
                 audienceCount = null,
                 hop = 0,
                 viaArtistName = null,
@@ -344,9 +350,19 @@ object RabbitHoleRepository {
     suspend fun pickRandomSeedArtist(excludeId: String? = null): RabbitHoleArtist? = withContext(Dispatchers.IO) {
         val candidateIds = ArrayList<String>()
 
-        YtMusicRepository.library().getOrNull()?.artists?.forEach { item ->
-            val id = item.browseId?.takeIf { it.startsWith("UC") && it != excludeId }
-            if (id != null) candidateIds += id
+        YtMusicRepository.library().getOrNull()?.let { lib ->
+            lib.shelves.forEach { shelf ->
+                shelf.items.forEach { item ->
+                    val id = item.browseId?.takeIf { it.startsWith("UC") && it != excludeId }
+                    if (id != null) candidateIds += id
+                }
+            }
+            if (candidateIds.isEmpty()) {
+                (lib.likedSongs + lib.librarySongs).forEach { song ->
+                    val id = song.artistId?.takeIf { it.startsWith("UC") && it != excludeId }
+                    if (id != null) candidateIds += id
+                }
+            }
         }
 
         if (candidateIds.isEmpty()) {

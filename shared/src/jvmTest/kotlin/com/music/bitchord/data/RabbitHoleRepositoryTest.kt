@@ -22,7 +22,7 @@ class RabbitHoleRepositoryTest {
                 videoId = "vid-$id",
                 title = "$name Hit",
                 artist = name,
-                artistBrowseId = id,
+                artistId = id,
             ),
         ),
         moreSongsBrowseId = null,
@@ -38,7 +38,7 @@ class RabbitHoleRepositoryTest {
                         browseId = rid,
                     )
                 },
-                layout = ShelfLayout.CIRCLES,
+                layout = ShelfLayout.CARDS,
             ),
         ),
         thumbnailUrl = "https://example.com/$id.jpg",
