@@ -36,6 +36,7 @@ import {
 } from './api';
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
 import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, PlaylistPage, Shelf, Track } from './types';
+import { digRabbitHole, type DepthLevel } from './rabbitHole';
 
 // TanStack Query for every browse request (prompt §1: caching, dedupe,
 // retries). YouTube requests need the extension, so every query waits for it;
@@ -49,6 +50,12 @@ export const artistQuery = (id: string) =>
   queryOptions({ queryKey: ['music', 'artist', id], queryFn: () => fetchArtist(id), staleTime: STALE });
 export const exploreQuery = () =>
   queryOptions({ queryKey: ['music', 'explore'], queryFn: fetchExplore, staleTime: STALE });
+export const rabbitHoleQuery = (seedId: string, depth: DepthLevel) =>
+  queryOptions({
+    queryKey: ['music', 'rabbit-hole', seedId, depth],
+    queryFn: () => digRabbitHole(seedId, depth),
+    staleTime: STALE,
+  });
 export const categoriesQuery = () =>
   queryOptions({ queryKey: ['music', 'categories'], queryFn: fetchCategories, staleTime: 60 * 60_000 });
 export const searchQuery = (query: string) =>
@@ -108,6 +115,13 @@ export function useArtist(id: string) {
 export function useExplore() {
   const { ready } = useYouTubeReady();
   return useQuery({ ...exploreQuery(), enabled: ready });
+}
+export function useRabbitHole(seedId: string | null, depth: DepthLevel) {
+  const { ready } = useYouTubeReady();
+  return useQuery({
+    ...rabbitHoleQuery(seedId ?? '', depth),
+    enabled: ready && Boolean(seedId),
+  });
 }
 export function useCategories() {
   const { ready } = useYouTubeReady();
