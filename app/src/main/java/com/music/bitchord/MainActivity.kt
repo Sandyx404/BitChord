@@ -4783,6 +4783,14 @@ private fun BitChordApp(
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },
+                onDigInTheHole = {
+                    songActions = null
+                    playerRaised = false
+                    navigator.clear()
+                    viewModel.clearDetail()
+                    selectedTab = TAB_EXPLORE
+                    viewModel.startRabbitHoleFromSong(song)
+                },
                 // Stays open: the row it replaces itself with is the
                 // progress, and closing the sheet would hide the only
                 // answer to "did that work?".

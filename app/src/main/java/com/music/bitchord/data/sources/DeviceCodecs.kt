@@ -134,7 +134,7 @@ object DeviceCodecs {
             return viaMedia3.isNotEmpty()
         }
         return runCatching {
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+            MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.filter { info ->
                 !info.isEncoder && info.supportedTypes.any {
                     it.lowercase(Locale.ROOT) in DOLBY_MIMES
                 }

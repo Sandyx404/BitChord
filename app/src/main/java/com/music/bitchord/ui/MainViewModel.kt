@@ -2144,6 +2144,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun startRabbitHoleFromSong(song: com.music.bitchord.data.model.Song) {
+        didAutoPickRabbitHole = true
+        rabbitSuggestJob?.cancel()
+        rabbitHoleJob?.cancel()
+        val directId = song.artistId?.takeIf { it.startsWith("UC") }
+        rabbitHoleJob = viewModelScope.launch {
+            _rabbitHole.value = _rabbitHole.value.copy(
+                query = song.artist,
+                suggestions = emptyList(),
+                showSaved = false,
+                radioActive = false,
+                loading = true,
+                error = null,
+            )
+            if (directId != null) {
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    seedId = directId,
+                    trail = listOf(RabbitTrailNode(directId, song.artist)),
+                )
+                digCurrentSeed(directId, _rabbitHole.value.depth)
+            } else {
+                val resolved = RabbitHoleRepository.resolveSeedArtist(song.artist)
+                    ?: RabbitHoleRepository.resolveSeedArtist("${song.title} ${song.artist}")
+                if (resolved == null) {
+                    _rabbitHole.value = _rabbitHole.value.copy(
+                        loading = false,
+                        error = "Could not find artist for \"${song.artist}\".",
+                    )
+                    return@launch
+                }
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    seedId = resolved.id,
+                    trail = listOf(RabbitTrailNode(resolved.id, resolved.name)),
+                )
+                digCurrentSeed(resolved.id, _rabbitHole.value.depth)
+            }
+        }
+    }
+
     fun toggleSaveRabbitArtist(
         id: String,
         name: String,

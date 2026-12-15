@@ -34,6 +34,7 @@ data class RabbitHoleArtist(
     val hop: Int,
     val viaArtistName: String?,
     val topTrack: Song?,
+    val songs: List<Song> = emptyList(),
 )
 
 data class RabbitHoleResult(
@@ -112,6 +113,7 @@ object RabbitHoleRepository {
             hop = hop,
             viaArtistName = viaArtistName,
             topTrack = page.songs.firstOrNull(),
+            songs = page.songs.take(5),
         )
     }
 

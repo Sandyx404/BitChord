@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -37,13 +38,16 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,6 +104,15 @@ fun RabbitHoleExploreScreen(
     val savedIds = state.savedArtists.mapTo(HashSet()) { it.id }
     val discovered = state.result?.artists.orEmpty()
     val radioSongs = discovered.mapNotNull { it.topTrack }
+    val immersionSongs = discovered
+        .flatMap { artist -> artist.songs.ifEmpty { listOfNotNull(artist.topTrack) } }
+        .distinctBy { it.videoId }
+        .shuffled()
+
+    val primaryText = MaterialTheme.colorScheme.onSurface
+    val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+    val cardSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val outlineButtonColors = ButtonDefaults.outlinedButtonColors(contentColor = primaryText)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = when {
@@ -127,11 +140,12 @@ fun RabbitHoleExploreScreen(
                 )
             }
 
-            // Control card: Search, Suggestions, Depth Slider, Radio & Saved
+            // Control card: Search, Suggestions, Depth Slider, Radio, Immersion & Saved
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    color = cardSurface,
+                    contentColor = primaryText,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PAGE_GUTTER),
@@ -149,9 +163,18 @@ fun RabbitHoleExploreScreen(
                                 value = state.query,
                                 onValueChange = onQueryChange,
                                 singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = primaryText,
+                                    unfocusedTextColor = primaryText,
+                                    focusedPlaceholderColor = secondaryText,
+                                    unfocusedPlaceholderColor = secondaryText,
+                                    focusedLeadingIconColor = primaryText,
+                                    unfocusedLeadingIconColor = secondaryText,
+                                ),
                                 placeholder = {
                                     Text(
                                         "Artist or song...",
+                                        color = secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -178,7 +201,8 @@ fun RabbitHoleExploreScreen(
                         if (state.suggestions.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = primaryText,
                                 tonalElevation = 4.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -204,6 +228,7 @@ fun RabbitHoleExploreScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = artist.name,
+                                                    color = primaryText,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
@@ -213,7 +238,7 @@ fun RabbitHoleExploreScreen(
                                                     Text(
                                                         text = artist.audienceText.orEmpty(),
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = secondaryText,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -231,11 +256,12 @@ fun RabbitHoleExploreScreen(
                         ) {
                             OutlinedButton(
                                 onClick = onSurpriseMe,
+                                colors = outlineButtonColors,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             ) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text("Surprise", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
@@ -244,11 +270,12 @@ fun RabbitHoleExploreScreen(
                                     onPlayRadio(radioSongs, title)
                                 },
                                 enabled = radioSongs.isNotEmpty(),
+                                colors = outlineButtonColors,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             ) {
                                 Icon(Icons.Rounded.Radio, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     if (state.radioActive) "Radio On" else "Radio",
                                     maxLines = 1,
@@ -257,17 +284,38 @@ fun RabbitHoleExploreScreen(
                             }
                             OutlinedButton(
                                 onClick = { onToggleShowSaved(!state.showSaved) },
+                                colors = outlineButtonColors,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             ) {
                                 Icon(
                                     if (state.showSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text("Saved (${state.savedArtists.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+
+                        // Immersion Mode button: random mix across discovered artists, named after the depth level
+                        Button(
+                            onClick = {
+                                val seedName = state.result?.seed?.name ?: "Explore"
+                                val title = "${state.depth.label} Immersion · $seedName"
+                                onPlayRadio(immersionSongs, title)
+                            },
+                            enabled = immersionSongs.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Immersion Mix · ${state.depth.label}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         // Depth Slider
@@ -279,13 +327,14 @@ fun RabbitHoleExploreScreen(
                             ) {
                                 Text(
                                     text = "Depth: ${state.depth.label}",
+                                    color = primaryText,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = state.depth.shortDesc,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = secondaryText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -304,6 +353,10 @@ fun RabbitHoleExploreScreen(
                                     FilterChip(
                                         selected = level == state.depth && !state.showSaved,
                                         onClick = { onDepthChange(level) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            labelColor = primaryText,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
                                         label = { Text(level.label, style = MaterialTheme.typography.labelSmall) },
                                     )
                                 }
@@ -320,7 +373,7 @@ fun RabbitHoleExploreScreen(
                                     if (index > 0) {
                                         Text(
                                             text = "→",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = secondaryText,
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                     }
@@ -328,7 +381,7 @@ fun RabbitHoleExploreScreen(
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (isLast) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                            MaterialTheme.colorScheme.primaryContainer
                                         } else {
                                             Color.Transparent
                                         },
@@ -336,8 +389,13 @@ fun RabbitHoleExploreScreen(
                                     ) {
                                         Text(
                                             text = node.name,
+                                            color = if (isLast) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                primaryText
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
@@ -359,7 +417,12 @@ fun RabbitHoleExploreScreen(
                             .fillMaxWidth()
                             .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
                     ) {
-                        Text("Saved Artists", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Saved Artists",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         TextButton(onClick = { onToggleShowSaved(false) }) {
                             Text("Back")
                         }
@@ -381,7 +444,8 @@ fun RabbitHoleExploreScreen(
                             row.forEach { saved ->
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    color = cardSurface,
+                                    contentColor = primaryText,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
@@ -401,7 +465,9 @@ fun RabbitHoleExploreScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = saved.name,
+                                                    color = primaryText,
                                                     style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.clickable {
@@ -412,7 +478,7 @@ fun RabbitHoleExploreScreen(
                                                     Text(
                                                         text = saved.audienceText.orEmpty(),
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = secondaryText,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -426,6 +492,7 @@ fun RabbitHoleExploreScreen(
                                         ) {
                                             OutlinedButton(
                                                 onClick = { onStartFromSaved(saved) },
+                                                colors = outlineButtonColors,
                                                 modifier = Modifier.weight(1f),
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                             ) {
@@ -469,7 +536,7 @@ fun RabbitHoleExploreScreen(
                         Text(
                             text = "Digging into ${state.depth.label}…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
@@ -478,7 +545,8 @@ fun RabbitHoleExploreScreen(
                     item {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            color = cardSurface,
+                            contentColor = primaryText,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = PAGE_GUTTER)
@@ -504,10 +572,11 @@ fun RabbitHoleExploreScreen(
                                     Text(
                                         text = "STARTING POINT",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = secondaryText,
                                     )
                                     Text(
                                         text = seed.name,
+                                        color = primaryText,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -517,7 +586,7 @@ fun RabbitHoleExploreScreen(
                                 Text(
                                     text = "${discovered.size} artists",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = secondaryText,
                                 )
                             }
                         }
@@ -577,12 +646,16 @@ private fun RabbitHoleArtistCard(
     onToggleSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val primaryText = MaterialTheme.colorScheme.onSurface
+    val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = primaryText,
         modifier = modifier.border(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
             shape = RoundedCornerShape(16.dp),
         ),
     ) {
@@ -605,7 +678,7 @@ private fun RabbitHoleArtistCard(
                 if (!artist.viaArtistName.isNullOrBlank() && artist.hop > 1) {
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = Color.Black.copy(alpha = 0.65f),
+                        color = Color.Black.copy(alpha = 0.72f),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp),
@@ -624,7 +697,7 @@ private fun RabbitHoleArtistCard(
                 if (artist.topTrack != null) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isPlaying) Color.White else Color.Black.copy(alpha = 0.72f),
+                        color = if (isPlaying) Color.White else Color.Black.copy(alpha = 0.75f),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp)
@@ -647,6 +720,7 @@ private fun RabbitHoleArtistCard(
 
             Text(
                 text = artist.name,
+                color = primaryText,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -656,7 +730,7 @@ private fun RabbitHoleArtistCard(
             Text(
                 text = artist.audienceText ?: "YouTube Music artist",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = secondaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -664,7 +738,7 @@ private fun RabbitHoleArtistCard(
                 Text(
                     text = "Top: ${track.title}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    color = primaryText.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
@@ -680,6 +754,7 @@ private fun RabbitHoleArtistCard(
             ) {
                 OutlinedButton(
                     onClick = onDiveDeeper,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryText),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -694,7 +769,7 @@ private fun RabbitHoleArtistCard(
                     Icon(
                         imageVector = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (isSaved) "Remove from Saved" else "Save artist",
-                        tint = if (isSaved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isSaved) MaterialTheme.colorScheme.error else secondaryText,
                         modifier = Modifier.size(18.dp),
                     )
                 }

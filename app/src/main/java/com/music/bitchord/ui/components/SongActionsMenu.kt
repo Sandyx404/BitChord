@@ -110,6 +110,7 @@ fun SongActionsMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onStartRadio: () -> Unit,
+    onDigInTheHole: (() -> Unit)? = null,
     onDownload: () -> Unit,
     /**
      * Copies this track to the WebDAV server. Null hides the row — the caller
@@ -343,6 +344,14 @@ fun SongActionsMenu(
             accent = palette.accent,
             onClick = onStartRadio,
         )
+        if (onDigInTheHole != null) {
+            ActionRow(
+                icon = SfIcons.Radio,
+                label = "Dig in the hole",
+                accent = palette.accent,
+                onClick = onDigInTheHole,
+            )
+        }
         if (!fromQueue) {
             ActionRow(
                 icon = SfIcons.PlayNext,
