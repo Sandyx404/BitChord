@@ -17,6 +17,12 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.data.DepthLevel
+import com.music.bitchord.data.RabbitHoleArtist
+import com.music.bitchord.data.RabbitHoleRepository
+import com.music.bitchord.data.RabbitHoleResult
+import com.music.bitchord.data.RabbitTrailNode
+import com.music.bitchord.data.SavedRabbitArtist
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.stats.ListeningStats
@@ -210,6 +216,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
+
+    data class RabbitHoleUiState(
+        val seedId: String? = null,
+        val depth: DepthLevel = DepthLevel.MID,
+        val trail: List<RabbitTrailNode> = emptyList(),
+        val query: String = "",
+        val suggestions: List<RabbitHoleArtist> = emptyList(),
+        val loading: Boolean = false,
+        val error: String? = null,
+        val result: RabbitHoleResult? = null,
+        val savedArtists: List<SavedRabbitArtist> = emptyList(),
+        val showSaved: Boolean = false,
+        val radioActive: Boolean = false,
+    )
+
+    private val rabbitPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("bitchord_rabbit_hole", android.content.Context.MODE_PRIVATE)
+    }
+    private val _rabbitHole = MutableStateFlow(RabbitHoleUiState(savedArtists = loadSavedRabbitArtists()))
+    val rabbitHole: StateFlow<RabbitHoleUiState> = _rabbitHole.asStateFlow()
+    private var rabbitHoleJob: Job? = null
+    private var rabbitSuggestJob: Job? = null
+    private var didAutoPickRabbitHole = false
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -1889,6 +1918,276 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_selectedMoodGenre.value == null) return false
         _selectedMoodGenre.value = null
         return true
+    }
+
+    private fun loadSavedRabbitArtists(): List<SavedRabbitArtist> {
+        val raw = runCatching { rabbitPrefs.getString("saved", null) }.getOrNull() ?: return emptyList()
+        return raw.lineSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val parts = line.split("\t")
+                if (parts.size < 2) null
+                else SavedRabbitArtist(
+                    id = parts[0],
+                    name = parts[1],
+                    thumbnailUrl = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                    audienceText = parts.getOrNull(3)?.takeIf { it.isNotEmpty() },
+                    savedAt = parts.getOrNull(4)?.toLongOrNull() ?: 0L,
+                )
+            }
+            .toList()
+    }
+
+    private fun persistSavedRabbitArtists(list: List<SavedRabbitArtist>) {
+        val encoded = list.joinToString("\n") { item ->
+            listOf(
+                item.id.replace("\t", " "),
+                item.name.replace("\t", " "),
+                (item.thumbnailUrl ?: "").replace("\t", " "),
+                (item.audienceText ?: "").replace("\t", " "),
+                item.savedAt.toString(),
+            ).joinToString("\t")
+        }
+        runCatching { rabbitPrefs.edit().putString("saved", encoded).apply() }
+    }
+
+    fun ensureRabbitHoleLoaded() {
+        val current = _rabbitHole.value
+        if (current.seedId != null || didAutoPickRabbitHole) return
+        didAutoPickRabbitHole = true
+        rabbitHoleJob?.cancel()
+        rabbitHoleJob = viewModelScope.launch {
+            _rabbitHole.value = _rabbitHole.value.copy(loading = true, error = null)
+            val seed = RabbitHoleRepository.pickRandomSeedArtist()
+            if (seed == null) {
+                _rabbitHole.value = _rabbitHole.value.copy(loading = false)
+                return@launch
+            }
+            val depth = _rabbitHole.value.depth
+            _rabbitHole.value = _rabbitHole.value.copy(
+                seedId = seed.id,
+                trail = listOf(RabbitTrailNode(seed.id, seed.name)),
+            )
+            digCurrentSeed(seed.id, depth)
+        }
+    }
+
+    private suspend fun digCurrentSeed(seedId: String, depth: DepthLevel) {
+        _rabbitHole.value = _rabbitHole.value.copy(loading = true, error = null)
+        RabbitHoleRepository.digRabbitHole(seedId, depth).fold(
+            onSuccess = { result ->
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    loading = false,
+                    error = null,
+                    result = result,
+                )
+            },
+            onFailure = { err ->
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    loading = false,
+                    error = err.friendly(),
+                )
+            },
+        )
+    }
+
+    fun onRabbitHoleQueryChange(text: String) {
+        _rabbitHole.value = _rabbitHole.value.copy(query = text)
+        rabbitSuggestJob?.cancel()
+        if (text.trim().length < 2) {
+            _rabbitHole.value = _rabbitHole.value.copy(suggestions = emptyList())
+            return
+        }
+        rabbitSuggestJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(220)
+            val hits = RabbitHoleRepository.searchArtistSuggestions(text)
+            if (_rabbitHole.value.query == text) {
+                _rabbitHole.value = _rabbitHole.value.copy(suggestions = hits)
+            }
+        }
+    }
+
+    fun searchRabbitHole(queryOverride: String? = null) {
+        val q = (queryOverride ?: _rabbitHole.value.query).trim()
+        if (q.isEmpty()) return
+        didAutoPickRabbitHole = true
+        rabbitSuggestJob?.cancel()
+        rabbitHoleJob?.cancel()
+        rabbitHoleJob = viewModelScope.launch {
+            _rabbitHole.value = _rabbitHole.value.copy(
+                query = q,
+                suggestions = emptyList(),
+                showSaved = false,
+                radioActive = false,
+                loading = true,
+                error = null,
+            )
+            val artist = RabbitHoleRepository.resolveSeedArtist(q)
+            if (artist == null) {
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    loading = false,
+                    error = "No artist found for \"$q\".",
+                )
+                return@launch
+            }
+            _rabbitHole.value = _rabbitHole.value.copy(
+                seedId = artist.id,
+                trail = listOf(RabbitTrailNode(artist.id, artist.name)),
+            )
+            digCurrentSeed(artist.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun selectRabbitHoleSuggestion(artist: RabbitHoleArtist) {
+        didAutoPickRabbitHole = true
+        rabbitSuggestJob?.cancel()
+        rabbitHoleJob?.cancel()
+        rabbitHoleJob = viewModelScope.launch {
+            _rabbitHole.value = _rabbitHole.value.copy(
+                query = artist.name,
+                suggestions = emptyList(),
+                showSaved = false,
+                radioActive = false,
+                seedId = artist.id,
+                trail = listOf(RabbitTrailNode(artist.id, artist.name)),
+            )
+            digCurrentSeed(artist.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun surpriseMeRabbitHole() {
+        didAutoPickRabbitHole = true
+        rabbitSuggestJob?.cancel()
+        rabbitHoleJob?.cancel()
+        val exclude = _rabbitHole.value.seedId
+        rabbitHoleJob = viewModelScope.launch {
+            _rabbitHole.value = _rabbitHole.value.copy(
+                query = "",
+                suggestions = emptyList(),
+                showSaved = false,
+                radioActive = false,
+                loading = true,
+                error = null,
+            )
+            val artist = RabbitHoleRepository.pickRandomSeedArtist(exclude)
+            if (artist == null) {
+                _rabbitHole.value = _rabbitHole.value.copy(
+                    loading = false,
+                    error = "Could not pick a random artist right now.",
+                )
+                return@launch
+            }
+            _rabbitHole.value = _rabbitHole.value.copy(
+                seedId = artist.id,
+                trail = listOf(RabbitTrailNode(artist.id, artist.name)),
+            )
+            digCurrentSeed(artist.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun setRabbitHoleDepth(depth: DepthLevel) {
+        val current = _rabbitHole.value
+        if (current.depth == depth && !current.showSaved) return
+        _rabbitHole.value = current.copy(depth = depth, showSaved = false)
+        val seedId = current.seedId ?: return
+        rabbitHoleJob?.cancel()
+        rabbitHoleJob = viewModelScope.launch {
+            digCurrentSeed(seedId, depth)
+        }
+    }
+
+    fun diveDeeperRabbitHole(artist: RabbitHoleArtist) {
+        didAutoPickRabbitHole = true
+        rabbitHoleJob?.cancel()
+        val prevTrail = _rabbitHole.value.trail
+        val existingIdx = prevTrail.indexOfFirst { it.id == artist.id }
+        val nextTrail = if (existingIdx >= 0) {
+            prevTrail.take(existingIdx + 1)
+        } else {
+            prevTrail + RabbitTrailNode(artist.id, artist.name)
+        }
+        _rabbitHole.value = _rabbitHole.value.copy(
+            showSaved = false,
+            seedId = artist.id,
+            trail = nextTrail,
+        )
+        rabbitHoleJob = viewModelScope.launch {
+            digCurrentSeed(artist.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun jumpRabbitHoleTrail(index: Int) {
+        val trail = _rabbitHole.value.trail
+        val target = trail.getOrNull(index) ?: return
+        rabbitHoleJob?.cancel()
+        _rabbitHole.value = _rabbitHole.value.copy(
+            showSaved = false,
+            seedId = target.id,
+            trail = trail.take(index + 1),
+        )
+        rabbitHoleJob = viewModelScope.launch {
+            digCurrentSeed(target.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun startRabbitHoleFromSaved(saved: SavedRabbitArtist) {
+        didAutoPickRabbitHole = true
+        rabbitHoleJob?.cancel()
+        _rabbitHole.value = _rabbitHole.value.copy(
+            showSaved = false,
+            radioActive = false,
+            seedId = saved.id,
+            trail = listOf(RabbitTrailNode(saved.id, saved.name)),
+        )
+        rabbitHoleJob = viewModelScope.launch {
+            digCurrentSeed(saved.id, _rabbitHole.value.depth)
+        }
+    }
+
+    fun toggleSaveRabbitArtist(
+        id: String,
+        name: String,
+        thumbnailUrl: String?,
+        audienceText: String?,
+    ) {
+        val current = _rabbitHole.value.savedArtists
+        val exists = current.any { it.id == id }
+        val next = if (exists) {
+            current.filterNot { it.id == id }
+        } else {
+            listOf(
+                SavedRabbitArtist(
+                    id = id,
+                    name = name,
+                    thumbnailUrl = thumbnailUrl,
+                    audienceText = audienceText,
+                    savedAt = System.currentTimeMillis(),
+                ),
+            ) + current
+        }
+        persistSavedRabbitArtists(next)
+        _rabbitHole.value = _rabbitHole.value.copy(savedArtists = next)
+    }
+
+    fun setShowSavedRabbitHole(show: Boolean) {
+        _rabbitHole.value = _rabbitHole.value.copy(showSaved = show)
+    }
+
+    fun setRabbitHoleRadioActive(active: Boolean) {
+        _rabbitHole.value = _rabbitHole.value.copy(radioActive = active)
+    }
+
+    fun retryRabbitHole() {
+        val seedId = _rabbitHole.value.seedId
+        if (seedId == null) {
+            didAutoPickRabbitHole = false
+            ensureRabbitHoleLoaded()
+            return
+        }
+        rabbitHoleJob?.cancel()
+        rabbitHoleJob = viewModelScope.launch {
+            digCurrentSeed(seedId, _rabbitHole.value.depth)
+        }
     }
 
     /** Tapping a tab should leave any pushed page behind. */

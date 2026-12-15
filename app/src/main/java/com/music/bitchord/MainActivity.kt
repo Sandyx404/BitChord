@@ -366,6 +366,7 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
+import com.music.bitchord.ui.screens.RabbitHoleExploreScreen
 import com.music.bitchord.ui.screens.LocalFolder
 import com.music.bitchord.ui.screens.LocalFolderState
 import com.music.bitchord.ui.screens.LocalFolderTab
@@ -972,6 +973,7 @@ private fun BitChordApp(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
+    val rabbitHoleState by viewModel.rabbitHole.collectAsStateWithLifecycle()
     val mixesState by viewModel.mixes.collectAsStateWithLifecycle()
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
@@ -3699,47 +3701,61 @@ private fun BitChordApp(
                                     }
                                 },
                             )
-                            TAB_EXPLORE -> selectedMoodGenre?.let { category ->
-                                MoodGenrePlaylistsScreen(
-                                    title = category.title,
-                                    state = moodGenreShelves,
-                                    listState = moodGenreListState,
-                                    onItemClick = { item ->
-                                        item.videoId?.let { videoId ->
-                                            playRadio(
-                                                Song(
-                                                    videoId = videoId,
-                                                    title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
-                                                    thumbnailUrl = item.thumbnailUrl,
-                                                    isVideo = item.isVideo,
-                                                ),
-                                                QueueSource(
-                                                    category.title,
-                                                    PlaybackSourceType.EXPLORE,
-                                                    category.browseId,
-                                                ),
-                                            )
-                                        } ?: item.browseId?.let { browseId ->
-                                            viewModel.openDetail(
-                                                browseId = browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                            )
-                                        }
-                                    },
-                                    onRetry = { viewModel.openMoodGenre(category) },
-                                    contentPadding = listPadding,
-                                )
-                            } ?: ExploreScreen(
-                                state = exploreState,
+                            TAB_EXPLORE -> RabbitHoleExploreScreen(
+                                state = rabbitHoleState,
                                 listState = exploreListState,
-                                onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
-                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
-                                pullState = explorePull,
+                                currentPlayingVideoId = player.song?.videoId,
+                                isPlaying = player.isPlaying,
+                                onEnsureLoaded = viewModel::ensureRabbitHoleLoaded,
+                                onQueryChange = viewModel::onRabbitHoleQueryChange,
+                                onSearch = { viewModel.searchRabbitHole() },
+                                onSelectSuggestion = viewModel::selectRabbitHoleSuggestion,
+                                onSurpriseMe = viewModel::surpriseMeRabbitHole,
+                                onDepthChange = viewModel::setRabbitHoleDepth,
+                                onDiveDeeper = viewModel::diveDeeperRabbitHole,
+                                onJumpTrail = viewModel::jumpRabbitHoleTrail,
+                                onOpenArtist = { id, name, thumb ->
+                                    viewModel.openDetail(
+                                        browseId = id,
+                                        title = name,
+                                        subtitle = "Artist",
+                                        thumbnailUrl = thumb,
+                                    )
+                                },
+                                onPreviewTrack = { artist ->
+                                    val track = artist.topTrack ?: return@RabbitHoleExploreScreen
+                                    if (player.song?.videoId == track.videoId) {
+                                        val c = controller
+                                        if (c != null) {
+                                            if (player.isPlaying) c.pause() else c.play()
+                                        }
+                                    } else {
+                                        viewModel.setRabbitHoleRadioActive(false)
+                                        playRadio(
+                                            track,
+                                            QueueSource(
+                                                "Rabbit Hole: ${artist.name}",
+                                                PlaybackSourceType.EXPLORE,
+                                                "rabbit:${artist.id}",
+                                            ),
+                                        )
+                                    }
+                                },
+                                onPlayRadio = { songs, title ->
+                                    if (songs.isNotEmpty()) {
+                                        viewModel.setRabbitHoleRadioActive(true)
+                                        playFrom(
+                                            songs,
+                                            0,
+                                            QueueSource(title, PlaybackSourceType.EXPLORE, "rabbit-radio"),
+                                            boundedContext = true,
+                                        )
+                                    }
+                                },
+                                onToggleSave = viewModel::toggleSaveRabbitArtist,
+                                onToggleShowSaved = viewModel::setShowSavedRabbitHole,
+                                onStartFromSaved = viewModel::startRabbitHoleFromSaved,
+                                onRetry = viewModel::retryRabbitHole,
                                 contentPadding = listPadding,
                             )
                             TAB_SEARCH -> SearchScreen(
