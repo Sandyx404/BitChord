@@ -833,3 +833,59 @@ fun DigInTheHoleDialog(
         },
     )
 }
+
+@Composable
+fun RabbitHoleExploreTab(
+    viewModel: MainViewModel,
+    state: MainViewModel.RabbitHoleUiState,
+    listState: LazyListState,
+    currentPlayingVideoId: String?,
+    isPlaying: Boolean,
+    onPlayPauseToggle: () -> Unit,
+    onPlayPreviewTrack: (com.music.bitchord.data.RabbitHoleArtist, Song) -> Unit,
+    onPlayRadioSongs: (List<Song>, String) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    RabbitHoleExploreScreen(
+        state = state,
+        listState = listState,
+        currentPlayingVideoId = currentPlayingVideoId,
+        isPlaying = isPlaying,
+        onEnsureLoaded = viewModel::ensureRabbitHoleLoaded,
+        onQueryChange = viewModel::onRabbitHoleQueryChange,
+        onSearch = { viewModel.searchRabbitHole() },
+        onSelectSuggestion = viewModel::selectRabbitHoleSuggestion,
+        onSurpriseMe = viewModel::surpriseMeRabbitHole,
+        onDepthChange = viewModel::setRabbitHoleDepth,
+        onDiveDeeper = viewModel::diveDeeperRabbitHole,
+        onJumpTrail = viewModel::jumpRabbitHoleTrail,
+        onOpenArtist = { id, name, thumb ->
+            viewModel.openDetail(
+                browseId = id,
+                title = name,
+                subtitle = "Artist",
+                thumbnailUrl = thumb,
+            )
+        },
+        onPreviewTrack = { artist ->
+            val track = artist.topTrack ?: return@RabbitHoleExploreScreen
+            if (currentPlayingVideoId == track.videoId) {
+                onPlayPauseToggle()
+            } else {
+                viewModel.setRabbitHoleRadioActive(false)
+                onPlayPreviewTrack(artist, track)
+            }
+        },
+        onPlayRadio = { songs, title ->
+            if (songs.isNotEmpty()) {
+                viewModel.setRabbitHoleRadioActive(true)
+                onPlayRadioSongs(songs, title)
+            }
+        },
+        onToggleSave = viewModel::toggleSaveRabbitArtist,
+        onToggleShowSaved = viewModel::setShowSavedRabbitHole,
+        onStartFromSaved = viewModel::startRabbitHoleFromSaved,
+        onRetry = viewModel::retryRabbitHole,
+        contentPadding = contentPadding,
+    )
+}

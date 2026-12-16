@@ -370,8 +370,7 @@ import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.DigInTheHoleDialog
 import com.music.bitchord.ui.screens.ExploreScreen
-import com.music.bitchord.ui.screens.RabbitHoleExploreScreen
-import com.music.bitchord.data.DepthLevel
+import com.music.bitchord.ui.screens.RabbitHoleExploreTab
 import com.music.bitchord.ui.screens.LocalFolder
 import com.music.bitchord.ui.screens.LocalFolderState
 import com.music.bitchord.ui.screens.LocalFolderTab
@@ -1923,42 +1922,6 @@ private fun BitChordApp(
         }
     }
     var digHoleSeedSong by remember { mutableStateOf<Song?>(null) }
-    val playNextBatch: (List<Song>, String) -> Unit = { songs, sourceLabel ->
-        scope.launch {
-            if (refusedByHost()) return@launch
-            val c = controller ?: return@launch
-            if (songs.isEmpty()) return@launch
-            val toAdd = if (ListenTogether.state.value.inParty) {
-                val upcoming = (c.mediaItemCount - (c.currentMediaItemIndex + 1)).coerceAtLeast(0)
-                val remaining = (25 - upcoming).coerceAtLeast(0)
-                if (remaining == 0) {
-                    showQueueNotice(context.getString(R.string.party_queue_full, 25))
-                    return@launch
-                }
-                songs.take(remaining)
-            } else {
-                songs
-            }
-            val current = c.currentMediaItem?.toSong()
-            val timeline = player.queue.takeIf { q -> q.size == c.mediaItemCount }
-                ?: (0 until c.mediaItemCount).map { idx -> c.getMediaItemAt(idx).toSong() }
-            val at = QueueCoordinator.findUserQueueInsertionIndex(
-                timeline = timeline,
-                currentIndex = c.currentMediaItemIndex,
-                isNext = true,
-            )
-            val items = toAdd.map { s ->
-                s.copy(
-                    radioName = sourceLabel,
-                    playbackSource = sourceLabel,
-                    playbackSourceType = PlaybackSourceType.EXPLORE,
-                    playbackSourceId = current?.playbackSourceId,
-                ).asQueueEntry(QueueTier.USER_QUEUE).toMediaItem()
-            }
-            c.addMediaItems(at, items)
-            showQueueNotice("Added ${items.size} tracks ($sourceLabel) up next")
-        }
-    }
 
     val playNext: (Song) -> Unit = { song ->
         scope.launch {
@@ -3750,61 +3713,21 @@ private fun BitChordApp(
                                     }
                                 },
                             )
-                            TAB_EXPLORE -> RabbitHoleExploreScreen(
+                            TAB_EXPLORE -> RabbitHoleExploreTab(
+                                viewModel = viewModel,
                                 state = rabbitHoleState,
                                 listState = exploreListState,
                                 currentPlayingVideoId = player.song?.videoId,
                                 isPlaying = player.isPlaying,
-                                onEnsureLoaded = viewModel::ensureRabbitHoleLoaded,
-                                onQueryChange = viewModel::onRabbitHoleQueryChange,
-                                onSearch = { viewModel.searchRabbitHole() },
-                                onSelectSuggestion = viewModel::selectRabbitHoleSuggestion,
-                                onSurpriseMe = viewModel::surpriseMeRabbitHole,
-                                onDepthChange = viewModel::setRabbitHoleDepth,
-                                onDiveDeeper = viewModel::diveDeeperRabbitHole,
-                                onJumpTrail = viewModel::jumpRabbitHoleTrail,
-                                onOpenArtist = { id, name, thumb ->
-                                    viewModel.openDetail(
-                                        browseId = id,
-                                        title = name,
-                                        subtitle = "Artist",
-                                        thumbnailUrl = thumb,
-                                    )
+                                onPlayPauseToggle = {
+                                    controller?.let { if (player.isPlaying) it.pause() else it.play() }
                                 },
-                                onPreviewTrack = { artist ->
-                                    val track = artist.topTrack ?: return@RabbitHoleExploreScreen
-                                    if (player.song?.videoId == track.videoId) {
-                                        val c = controller
-                                        if (c != null) {
-                                            if (player.isPlaying) c.pause() else c.play()
-                                        }
-                                    } else {
-                                        viewModel.setRabbitHoleRadioActive(false)
-                                        playRadio(
-                                            track,
-                                            QueueSource(
-                                                "Rabbit Hole: ${artist.name}",
-                                                PlaybackSourceType.EXPLORE,
-                                                "rabbit:${artist.id}",
-                                            ),
-                                        )
-                                    }
+                                onPlayPreviewTrack = { artist, track ->
+                                    playRadio(track, QueueSource("Rabbit Hole: ${artist.name}", PlaybackSourceType.EXPLORE, "rabbit:${artist.id}"))
                                 },
-                                onPlayRadio = { songs, title ->
-                                    if (songs.isNotEmpty()) {
-                                        viewModel.setRabbitHoleRadioActive(true)
-                                        playFrom(
-                                            songs,
-                                            0,
-                                            QueueSource(title, PlaybackSourceType.EXPLORE, "rabbit-radio"),
-                                            boundedContext = true,
-                                        )
-                                    }
+                                onPlayRadioSongs = { songs, title ->
+                                    playFrom(songs, 0, QueueSource(title, PlaybackSourceType.EXPLORE, "rabbit-radio"), boundedContext = true)
                                 },
-                                onToggleSave = viewModel::toggleSaveRabbitArtist,
-                                onToggleShowSaved = viewModel::setShowSavedRabbitHole,
-                                onStartFromSaved = viewModel::startRabbitHoleFromSaved,
-                                onRetry = viewModel::retryRabbitHole,
                                 contentPadding = listPadding,
                             )
                             TAB_SEARCH -> SearchScreen(
@@ -5356,7 +5279,14 @@ private fun BitChordApp(
                             if (result == null) {
                                 showQueueNotice("No related tracks found for ${seedSong.artist}")
                             } else {
-                                playNextBatch(result.second, result.first)
+                                queueImmersionNext(
+                                    controller = controller,
+                                    queue = player.queue,
+                                    songs = result.second,
+                                    sourceLabel = result.first,
+                                    partyFullNotice = context.getString(R.string.party_queue_full, 25),
+                                    onNotice = showQueueNotice,
+                                )
                             }
                         }
                     },
@@ -7120,3 +7050,44 @@ private fun homeSectionsFor(
         add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, moodsTitle))
     }
 }.distinctBy { it.key }
+
+private fun queueImmersionNext(
+    controller: MediaController?,
+    queue: List<Song>,
+    songs: List<Song>,
+    sourceLabel: String,
+    partyFullNotice: String,
+    onNotice: (String) -> Unit,
+) {
+    val c = controller ?: return
+    if (songs.isEmpty()) return
+    val toAdd = if (ListenTogether.state.value.inParty) {
+        val upcoming = (c.mediaItemCount - (c.currentMediaItemIndex + 1)).coerceAtLeast(0)
+        val remaining = (25 - upcoming).coerceAtLeast(0)
+        if (remaining == 0) {
+            onNotice(partyFullNotice)
+            return
+        }
+        songs.take(remaining)
+    } else {
+        songs
+    }
+    val current = c.currentMediaItem?.toSong()
+    val timeline = queue.takeIf { q -> q.size == c.mediaItemCount }
+        ?: (0 until c.mediaItemCount).map { idx -> c.getMediaItemAt(idx).toSong() }
+    val at = QueueCoordinator.findUserQueueInsertionIndex(
+        timeline = timeline,
+        currentIndex = c.currentMediaItemIndex,
+        isNext = true,
+    )
+    val items = toAdd.map { s ->
+        s.copy(
+            radioName = sourceLabel,
+            playbackSource = sourceLabel,
+            playbackSourceType = PlaybackSourceType.EXPLORE,
+            playbackSourceId = current?.playbackSourceId,
+        ).asQueueEntry(QueueTier.USER_QUEUE).toMediaItem()
+    }
+    c.addMediaItems(at, items)
+    onNotice("Added ${items.size} tracks ($sourceLabel) up next")
+}
