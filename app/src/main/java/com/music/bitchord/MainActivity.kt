@@ -976,11 +976,7 @@ private fun BitChordApp(
     }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
-    val exploreState by viewModel.explore.collectAsStateWithLifecycle()
-    val rabbitHoleState by viewModel.rabbitHole.collectAsStateWithLifecycle()
     val mixesState by viewModel.mixes.collectAsStateWithLifecycle()
-    val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
-    val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
@@ -1309,7 +1305,6 @@ private fun BitChordApp(
 
     val homeListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
-    val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
@@ -1318,7 +1313,7 @@ private fun BitChordApp(
     val mixesListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
-        TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
+        TAB_EXPLORE -> exploreListState
         TAB_RADIO -> mixesListState
         TAB_LIBRARY -> libraryListState
         else -> searchListState
@@ -1921,8 +1916,6 @@ private fun BitChordApp(
             }
         }
     }
-    var digHoleSeedSong by remember { mutableStateOf<Song?>(null) }
-
     val playNext: (Song) -> Unit = { song ->
         scope.launch {
             if (refusedByHost()) return@launch
@@ -3023,7 +3016,7 @@ private fun BitChordApp(
     // minimizes the app. The gesture and the bar's back button both come here,
     // so they can never disagree about what is on top.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
-        selectedMoodGenre != null || selectedTab != TAB_HOME
+        selectedTab != TAB_HOME
     val goBack: () -> Unit = {
         if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = TAB_HOME
     }
@@ -3715,7 +3708,6 @@ private fun BitChordApp(
                             )
                             TAB_EXPLORE -> RabbitHoleExploreTab(
                                 viewModel = viewModel,
-                                state = rabbitHoleState,
                                 listState = exploreListState,
                                 currentPlayingVideoId = player.song?.videoId,
                                 isPlaying = player.isPlaying,
@@ -4083,44 +4075,33 @@ private fun BitChordApp(
                         null -> when {
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                             detail != null -> detail.title
-                            selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                             else -> tabs[selectedTab].let {
                                 if (it.label == "Play") stringResource(R.string.listen_now) else it.label
                             }
                         }
                     },
-                    // Every page, in either material, uses separated floating
-                    // circles over the shared gradient — no full-width pane.
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
-                    // Search has no large in-list header to hand the title back to —
-                    // the field takes that space — so its bar title is always up.
                     scrolled = {
                         when {
-                            // The page leads with its own large "Replay", so the bar
-                            // stays out of the way until that has been scrolled off.
                             route == AppRoute.Replay -> replayScrolled
                             route != null -> true
                             detail != null && detailActiveShelf != null -> true
                             detail != null -> detailScrolled
-                            selectedMoodGenre != null -> true
                             else -> scrolled || selectedTab == TAB_SEARCH
                         }
                     },
                     refreshing = currentFeed != null && currentFeed in refreshing,
                     pullFraction = { currentPull?.distanceFraction ?: 0f },
-                    // The same step the back gesture takes — see [goBack] —
-                    // offered on anything pushed over a tab.
                     onBack = when {
-                        route != null || detail != null || selectedMoodGenre != null -> goBack
+                        route != null || detail != null -> goBack
                         else -> null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
-                    // Only on the Search tab itself, not on anything pushed over it.
                     accessory = if (
-                        selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null
+                        selectedTab == TAB_SEARCH && route == null && detail == null
                     ) {
                         {
                             // The search field lives up here in the bar, beside the
@@ -4439,7 +4420,7 @@ private fun BitChordApp(
                 /** Scroll the current tab's list back to top when the active tab is tapped (excludes Search). */
                 val onActiveTabTap: () -> Unit = fun() {
                     // Capture overlay state at tap time, before any navigation handler clears it.
-                    if (route != null || detail != null || selectedMoodGenre != null) return
+                    if (route != null || detail != null) return
                     if (selectedTab == TAB_SEARCH) return
                     haptics.play(Haptic.Select)
                     scrollJob?.cancel()
@@ -4758,7 +4739,7 @@ private fun BitChordApp(
                 onStartRadio = { startRadio(song); songActions = null },
                 onDigInTheHole = {
                     songActions = null
-                    digHoleSeedSong = song
+                    viewModel.openDigInTheHole(song)
                 },
                 // Stays open: the row it replaces itself with is the
                 // progress, and closing the sheet would hide the only
@@ -5267,31 +5248,13 @@ private fun BitChordApp(
             ) { song ->
                 songMenuBody(song)
             }
-            digHoleSeedSong?.let { seedSong ->
-                DigInTheHoleDialog(
-                    seedArtistName = seedSong.artist,
-                    onDismiss = { digHoleSeedSong = null },
-                    onSelectDepth = { level ->
-                        digHoleSeedSong = null
-                        showQueueNotice("Digging into ${level.label}…")
-                        scope.launch {
-                            val result = viewModel.fetchImmersionSongsForSong(seedSong, level)
-                            if (result == null) {
-                                showQueueNotice("No related tracks found for ${seedSong.artist}")
-                            } else {
-                                queueImmersionNext(
-                                    controller = controller,
-                                    queue = player.queue,
-                                    songs = result.second,
-                                    sourceLabel = result.first,
-                                    partyFullNotice = context.getString(R.string.party_queue_full, 25),
-                                    onNotice = showQueueNotice,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
+            DigInTheHoleDialogHost(
+                viewModel = viewModel,
+                controller = controller,
+                queue = player.queue,
+                partyFullNotice = context.getString(R.string.party_queue_full, 25),
+                onNotice = showQueueNotice,
+            )
             // A closed menu forgets where it was held and what it hung off, so
             // whatever opens it next starts from nothing.
             LaunchedEffect(songActions == null) {
@@ -7050,6 +7013,43 @@ private fun homeSectionsFor(
         add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, moodsTitle))
     }
 }.distinctBy { it.key }
+
+@Composable
+private fun DigInTheHoleDialogHost(
+    viewModel: MainViewModel,
+    controller: MediaController?,
+    queue: List<Song>,
+    partyFullNotice: String,
+    onNotice: (String) -> Unit,
+) {
+    val seedSong by viewModel.digHoleSeedSong.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    seedSong?.let { song ->
+        DigInTheHoleDialog(
+            seedArtistName = song.artist,
+            onDismiss = viewModel::dismissDigInTheHole,
+            onSelectDepth = { level ->
+                viewModel.dismissDigInTheHole()
+                onNotice("Digging into ${level.label}…")
+                scope.launch {
+                    val result = viewModel.fetchImmersionSongsForSong(song, level)
+                    if (result == null) {
+                        onNotice("No related tracks found for ${song.artist}")
+                    } else {
+                        queueImmersionNext(
+                            controller = controller,
+                            queue = queue,
+                            songs = result.second,
+                            sourceLabel = result.first,
+                            partyFullNotice = partyFullNotice,
+                            onNotice = onNotice,
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
 
 private fun queueImmersionNext(
     controller: MediaController?,

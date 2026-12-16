@@ -236,6 +236,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val _rabbitHole = MutableStateFlow(RabbitHoleUiState(savedArtists = loadSavedRabbitArtists()))
     val rabbitHole: StateFlow<RabbitHoleUiState> = _rabbitHole.asStateFlow()
+    private val _digHoleSeedSong = MutableStateFlow<com.music.bitchord.data.model.Song?>(null)
+    val digHoleSeedSong: StateFlow<com.music.bitchord.data.model.Song?> = _digHoleSeedSong.asStateFlow()
+
+    fun openDigInTheHole(song: com.music.bitchord.data.model.Song) {
+        _digHoleSeedSong.value = song
+    }
+
+    fun dismissDigInTheHole() {
+        _digHoleSeedSong.value = null
+    }
     private var rabbitHoleJob: Job? = null
     private var rabbitSuggestJob: Job? = null
     private var didAutoPickRabbitHole = false

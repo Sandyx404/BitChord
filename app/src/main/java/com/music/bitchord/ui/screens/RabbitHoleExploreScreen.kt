@@ -56,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -837,7 +839,6 @@ fun DigInTheHoleDialog(
 @Composable
 fun RabbitHoleExploreTab(
     viewModel: MainViewModel,
-    state: MainViewModel.RabbitHoleUiState,
     listState: LazyListState,
     currentPlayingVideoId: String?,
     isPlaying: Boolean,
@@ -846,6 +847,7 @@ fun RabbitHoleExploreTab(
     onPlayRadioSongs: (List<Song>, String) -> Unit,
     contentPadding: PaddingValues,
 ) {
+    val state by viewModel.rabbitHole.collectAsStateWithLifecycle()
     RabbitHoleExploreScreen(
         state = state,
         listState = listState,
