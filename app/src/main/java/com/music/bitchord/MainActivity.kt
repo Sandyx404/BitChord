@@ -368,6 +368,7 @@ import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.sortedForDetail
+import com.music.bitchord.ui.screens.DigInTheHoleDialog
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.RabbitHoleExploreScreen
 import com.music.bitchord.data.DepthLevel
@@ -5344,60 +5345,19 @@ private fun BitChordApp(
                 songMenuBody(song)
             }
             digHoleSeedSong?.let { seedSong ->
-                AlertDialog(
-                    onDismissRequest = { digHoleSeedSong = null },
-                    title = {
-                        Text(
-                            text = "Dig in the hole",
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Choose depth from ${seedSong.artist} to queue random songs next:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            DepthLevel.entries.forEach { level ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            digHoleSeedSong = null
-                                            showQueueNotice("Digging into ${level.label}…")
-                                            scope.launch {
-                                                val result = viewModel.fetchImmersionSongsForSong(seedSong, level)
-                                                if (result == null) {
-                                                    showQueueNotice("No related tracks found for ${seedSong.artist}")
-                                                } else {
-                                                    playNextBatch(result.second, result.first)
-                                                }
-                                            }
-                                        },
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                        Text(
-                                            text = level.label,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = level.shortDesc,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
+                DigInTheHoleDialog(
+                    seedArtistName = seedSong.artist,
+                    onDismiss = { digHoleSeedSong = null },
+                    onSelectDepth = { level ->
+                        digHoleSeedSong = null
+                        showQueueNotice("Digging into ${level.label}…")
+                        scope.launch {
+                            val result = viewModel.fetchImmersionSongsForSong(seedSong, level)
+                            if (result == null) {
+                                showQueueNotice("No related tracks found for ${seedSong.artist}")
+                            } else {
+                                playNextBatch(result.second, result.first)
                             }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { digHoleSeedSong = null }) {
-                            Text("Cancel")
                         }
                     },
                 )
